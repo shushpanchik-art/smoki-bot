@@ -44,7 +44,7 @@ async def _publish_story(client: Any, job: dict) -> int | None:
     здесь лениво, чтобы модуль импортировался без telethon.
     """
     from telethon.tl.functions.stories import SendStoryRequest
-    from telethon.tl.types import InputMediaUploadedPhoto
+    from telethon.tl.types import InputMediaUploadedPhoto, InputPrivacyValueAllowAll
 
     image_path = job.get("image_path")
     if not image_path:
@@ -65,6 +65,7 @@ async def _publish_story(client: Any, job: dict) -> int | None:
         SendStoryRequest(
             peer=peer,
             media=media,
+            privacy_rules=[InputPrivacyValueAllowAll()],
             caption=caption[:2048],
             period=_STORY_PERIOD,
         )

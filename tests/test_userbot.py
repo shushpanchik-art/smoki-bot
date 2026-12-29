@@ -1,8 +1,42 @@
 """U6.5 — тесты userbot.process_due_stories (публикация мокается)."""
 import pytest
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import userbot
 from db import database
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("target", ["channel", "flood"])
+async def test_publish_story_constructs_public_request(monkeypatch, target):
+    from telethon.tl.functions.stories import SendStoryRequest
+    from telethon.tl.types import InputFile, InputPeerSelf, InputPrivacyValueAllowAll
+
+    monkeypatch.setattr(userbot.config, "CHANNEL_ID", "test-channel")
+    monkeypatch.setattr(userbot.config, "STORY_FLOOD_CHANNEL", "test-flood")
+    client = AsyncMock()
+    client.get_input_entity.return_value = InputPeerSelf()
+    client.upload_file.return_value = InputFile(
+        id=1, parts=1, name="synthetic.png", md5_checksum=""
+    )
+    client.return_value = SimpleNamespace(
+        updates=[SimpleNamespace(story=SimpleNamespace(id=777))]
+    )
+    job = {"id": 1, "target": target, "image_path": "synthetic.png", "caption": "x" * 2100}
+
+    assert await userbot._publish_story(client, job) == 777
+    request = client.await_args.args[0]
+    assert isinstance(request, SendStoryRequest)
+    assert len(request.privacy_rules) == 1
+    assert isinstance(request.privacy_rules[0], InputPrivacyValueAllowAll)
+    assert request.period == 86400
+    assert request.caption == "x" * 2048
+    assert bytes(request)
+    client.get_input_entity.assert_awaited_once_with(
+        "test-flood" if target == "flood" else "test-channel"
+    )
+    client.upload_file.assert_awaited_once_with("synthetic.png")
 
 
 @pytest.mark.asyncio

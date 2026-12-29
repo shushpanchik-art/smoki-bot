@@ -1,8 +1,41 @@
 import hashlib
+from datetime import datetime, time, timedelta, timezone
+from zoneinfo import ZoneInfo
 import aiosqlite
 import config
 
 _SCHEMA_PATH = "/opt/SMOKI/bot/db/schema.sql"
+
+
+# SQL values are bound separately; identifiers must come from these schema lists.
+_UPDATE_COLUMNS = {
+    "articles": frozenset({
+        "id", "topic_id", "body", "image_path", "image_prompt", "status",
+        "admin_feedback", "regen_count", "length_hint", "message_id",
+        "sentiment_score", "created_at", "published_at",
+    }),
+    "comments": frozenset({
+        "id", "chat_id", "message_id", "user_id", "username", "text", "status",
+        "classification", "bot_reply", "created_at", "processed_at",
+    }),
+    "story_jobs": frozenset({
+        "id", "target", "theme", "prompt_en", "image_path", "caption", "status",
+        "feedback", "regen_count", "message_id", "story_msg_id", "created_at",
+        "publish_at",
+    }),
+    "saga_state": frozenset({
+        "episode_number", "arc_number", "arc_goal", "arc_plan_json",
+        "planned_arc_length", "episode_in_arc", "harmon_stage", "characters_json",
+        "locations_json", "last_summary", "prev_message_id", "narration",
+        "pending_arc_seed", "arc_status", "arc_synopsis_json", "updated_at",
+        "last_tail", "prev_first_message_id",
+    }),
+}
+
+
+def _validate_update_fields(table: str, fields: dict) -> None:
+    if not fields.keys() <= _UPDATE_COLUMNS[table]:
+        raise ValueError(f"Unsupported update fields for {table}")
 
 
 async def init_db():
@@ -81,10 +114,11 @@ async def get_article(article_id: int) -> dict | None:
 async def update_article(article_id: int, **fields):
     if not fields:
         return
+    _validate_update_fields("articles", fields)
     cols = ", ".join(f"{k} = ?" for k in fields)
     vals = list(fields.values()) + [article_id]
     async with aiosqlite.connect(config.DB_PATH) as db:
-        await db.execute(f"UPDATE articles SET {cols} WHERE id = ?", vals)
+        await db.execute(f"UPDATE articles SET {cols} WHERE id = ?", vals)  # nosec B608
         await db.commit()
 
 
@@ -121,16 +155,26 @@ async def get_latest_pending_article() -> dict | None:
 async def get_undelivered_today() -> list[dict]:
     """Статьи, созданные сегодня, но НЕ опубликованные (для watchdog доставки).
 
-    Возвращает статьи в статусе pending/approved с created_at за текущую дату.
+    Возвращает pending/approved за текущий московский день планировщика.
+    created_at хранится в UTC; часовой пояс ОС не влияет на выборку.
     Пустой список = всё доставлено (или контента дня ещё не было).
     """
+    moscow = ZoneInfo("Europe/Moscow")
+    today = datetime.now(moscow).date()
+    start = datetime.combine(today, time.min, tzinfo=moscow)
+    end = datetime.combine(today + timedelta(days=1), time.min, tzinfo=moscow)
+    bounds = tuple(
+        value.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+        for value in (start, end)
+    )
     async with aiosqlite.connect(config.DB_PATH) as db:
         db.row_factory = aiosqlite.Row
         cur = await db.execute(
             "SELECT * FROM articles "
             "WHERE status IN ('pending', 'approved') "
-            "AND date(created_at) = date('now', 'localtime') "
-            "ORDER BY id ASC"
+            "AND created_at >= ? AND created_at < ? "
+            "ORDER BY id ASC",
+            bounds,
         )
         rows = await cur.fetchall()
         return [dict(r) for r in rows]
@@ -166,10 +210,11 @@ async def get_new_comments(limit: int = 50) -> list[dict]:
 async def update_comment(comment_id: int, **fields):
     if not fields:
         return
+    _validate_update_fields("comments", fields)
     cols = ", ".join(f"{k} = ?" for k in fields)
     vals = list(fields.values()) + [comment_id]
     async with aiosqlite.connect(config.DB_PATH) as db:
-        await db.execute(f"UPDATE comments SET {cols} WHERE id = ?", vals)
+        await db.execute(f"UPDATE comments SET {cols} WHERE id = ?", vals)  # nosec B608
         await db.commit()
 
 
@@ -234,6 +279,7 @@ async def upsert_saga_state(**fields) -> None:
     """Создаёт (id=1) или обновляет строку состояния саги."""
     if not fields:
         return
+    _validate_update_fields("saga_state", fields)
     async with aiosqlite.connect(config.DB_PATH) as db:
         cur = await db.execute("SELECT 1 FROM saga_state WHERE id = 1")
         exists = await cur.fetchone()
@@ -242,14 +288,14 @@ async def upsert_saga_state(**fields) -> None:
             cols += ", updated_at = datetime('now')"
             vals = list(fields.values()) + [1]
             await db.execute(
-                f"UPDATE saga_state SET {cols} WHERE id = ?", vals)
+                f"UPDATE saga_state SET {cols} WHERE id = ?", vals)  # nosec B608
         else:
             keys = ["id"] + list(fields.keys())
             marks = ", ".join("?" for _ in keys)
             vals = [1] + list(fields.values())
             await db.execute(
                 f"INSERT INTO saga_state ({', '.join(keys)}) "
-                f"VALUES ({marks})", vals)
+                f"VALUES ({marks})", vals)  # nosec B608
         await db.commit()
 
 
@@ -488,11 +534,12 @@ async def get_story_job(job_id: int) -> dict | None:
 async def update_story_job(job_id: int, **fields):
     if not fields:
         return
+    _validate_update_fields("story_jobs", fields)
     cols = ", ".join(f"{k} = ?" for k in fields)
     vals = list(fields.values()) + [job_id]
     async with aiosqlite.connect(config.DB_PATH) as db:
         await db.execute(
-            f"UPDATE story_jobs SET {cols} WHERE id = ?", vals)
+            f"UPDATE story_jobs SET {cols} WHERE id = ?", vals)  # nosec B608
         await db.commit()
 
 

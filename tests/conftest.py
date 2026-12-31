@@ -15,14 +15,12 @@ os.environ.setdefault("GEMINI_API_KEY", "test-key")
 
 @pytest.fixture
 def tmp_db(monkeypatch):
-    """Временная БД + подмена хардкод-пути схемы на реальный из репо."""
+    """Изолируем БД, сохраняя штатный поиск схемы."""
     import config
-    from db import database as db
 
     fd, path = tempfile.mkstemp(suffix=".db")
     os.close(fd)
     monkeypatch.setattr(config, "DB_PATH", path)
-    monkeypatch.setattr(db, "_SCHEMA_PATH", str(ROOT / "db" / "schema.sql"))
     yield path
     if os.path.exists(path):
         os.remove(path)

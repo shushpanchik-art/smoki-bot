@@ -38,7 +38,8 @@ def test_columns_present(tmp_db):
     con.close()
 
 
-def test_init_db_idempotent(tmp_db):
-    """Повторный init_db не падает (CREATE IF NOT EXISTS)."""
+def test_init_db_idempotent(tmp_db, tmp_path, monkeypatch):
+    """База создаётся и повторно открывается вне каталога приложения."""
+    monkeypatch.chdir(tmp_path)
     _init(tmp_db)
     _init(tmp_db)

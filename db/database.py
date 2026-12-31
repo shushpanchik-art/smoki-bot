@@ -1,10 +1,11 @@
 import hashlib
 from datetime import datetime, time, timedelta, timezone
+from pathlib import Path
 from zoneinfo import ZoneInfo
 import aiosqlite
 import config
 
-_SCHEMA_PATH = "/opt/SMOKI/bot/db/schema.sql"
+_SCHEMA_PATH = Path(__file__).with_name("schema.sql")
 
 
 # SQL values are bound separately; identifiers must come from these schema lists.
